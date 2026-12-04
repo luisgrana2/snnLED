@@ -51,7 +51,24 @@ def make_labels(times, states):
     # The camera is a pinhole: pixel = FOCAL * position / z + image centre.
     # Look at led_image() in two_leds_sim.py to see how the simulator does it.
     # Also useful: the LED size in pixels, 2 * FOCAL * LED_RADIUS / z.
-    return None
+    x = states[:, 0]
+    y = states[:, 1]
+    z = states[:, 2]
+    yaw = np.radians(states[:, 3])
+    half = LED_DISTANCE / 2
+    labels = np.zeros((len(times), 2, 3))
+
+    u_l = FOCAL * (x - half) / z + WIDTH / 2
+    u_r = FOCAL * (x + half) / z + WIDTH / 2
+    v = FOCAL * y / HEIGHT / 2
+    diameter = 2 * FOCAL * LED_RADIUS
+
+    labels[:, 0, 0] = u_l
+    labels[:, 1, 0] = u_r
+    labels[:, 0, 1] = labels[:, 1, 1] = v
+    labels[:, 0, 2] = labels[:, 1, 2] = diameter
+
+    return labels
 
 
 def make_tensors(events, labels):
@@ -103,6 +120,9 @@ def main():
     if labels is None:
         print("Next: write make_labels() (step 1)")
         return
+        
+    data = np.column_stack((times, labels[:, 0, :], labels[:, 1, :]))
+    np.savetxt("labels.csv",data,delimiter=",",header="time,led0_u,led0_v,led0_diameter,led1_u,led1_v,led1_diameter",comments="",fmt="%.6f")
 
     tensors = make_tensors(events, labels)
     if tensors is None:
