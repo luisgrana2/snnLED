@@ -8,7 +8,7 @@ A drone carries two blinking LEDs. An event camera (EVK4 HD, 1280 x 720) watches
 |---|---|
 | `two_leds_sim.py` | The simulator. Run it to watch a flight, and to save the events as a `.raw` file. |
 | `trajectory.csv` | An example drone path. |
-| `snn_starter.py` | Your starting point. It runs the simulator and has empty steps for you to fill in. |
+| `snn_starter.py` | The first template, with empty steps. `train_freq_snn.py` now does its steps for the frequency task. |
 | `make_dataset.py` | Simulates flights and cuts a crop of events around each LED: `labels.csv` and `tensors.csv`. |
 | `view_led.py` | Plays the examples of a dataset as an animation. |
 | `make_paths.py` | Writes random drone paths in the same ranges as `trajectory.csv`. |
@@ -70,41 +70,9 @@ Things to notice:
 
 Write your own CSV files to make new flights. You will need several, so you can test on paths the network never saw.
 
-## Your task
+## Done so far: frequency from a crop
 
-Open `snn_starter.py` and run it:
-
-```
-python3 snn_starter.py
-```
-
-It simulates a flight, then stops at the first empty step and tells you what to write next. Each step is marked `# PUT HERE` and has hints. Change the settings at the top of the file to make different flights.
-
-1. **`make_labels()`**: the true pixel position of each LED over time. Work it out from the drone path and the camera model.
-2. **`make_tensors()`**: turn events into tensors of shape `[time bins, 2, height, width]`, with one channel for each polarity.
-3. **`build_snn()`**: a small spiking network with snntorch.
-4. **`train()`**: train it.
-5. **`evaluate()`**: test it on flights it never saw.
-
-Work in this order, and show your supervisor each step before moving on.
-
-### Suggested order of difficulty
-
-1. Frequency only: give the network a crop around one LED whose position you know, and have it pick from about 5 frequencies under 5 kHz.
-2. Position: find the LEDs in the whole image, shrunk to a smaller size.
-3. Harder flights: more noise, wider yaw, greater distance, and higher frequencies last.
-
-### Tips
-
-- A time bin must be shorter than half a blink period. 2500 Hz needs bins under 200 us; 100 kHz needs bins under 5 us, which makes the data much larger.
-- Before training on everything, check the network can learn a handful of examples by heart. If it cannot, there is a bug.
-- Keep whole flights apart when you split train and test data. Otherwise the test score will look better than it really is.
-- Compare the network with a simple method that uses no network, such as an FFT of the event counts around each LED. On clean data the simple method may well win; the network becomes interesting when it holds up under heavy noise.
-- The snntorch tutorials cover most of what you need: https://snntorch.readthedocs.io
-
-## Stage 1 done: frequency from a crop
-
-The first stage of the suggested order works. The network gets a 48 x 48 crop around one LED, placed with the true LED position from the simulator, and picks one of 5 frequencies: 500, 1000, 2000, 3000 or 5000 Hz.
+Your first task, finding the blink frequency, is done. The network gets a 48 x 48 crop around one LED, placed with the true LED position from the simulator, and picks one of 5 frequencies: 500, 1000, 2000, 3000 or 5000 Hz.
 
 ### How to run it
 
@@ -163,8 +131,54 @@ The videos use a new path and 997 windows of 10 ms each. Boxes sit on the true L
 | `result_v4.mp4` | x8, as in training | 1000 Hz: 100 % | 5000 Hz: 97.9 % |
 | `result_v5.mp4` | x15 | 2000 Hz: 94.1 % | 5000 Hz: 96.0 % |
 
-### Known weakness
+## Your task: noise the network has never seen
 
-The network fails with less noise than it trained on (`result_v3`). It trained only at x8, where the camera loses 80 % of events. At x3 it loses 30 %, so an LED fires far more events than in training. This suggests the network counts events instead of reading the blink rhythm. Next step: train on a mix of noise levels, then compare with the FFT method from the tips.
+The network has one weakness. It trained only at camera noise x8, where the camera loses 80 % of events, and it fails with less noise: in `result_v3.mp4` (noise x3) it gets the 3000 Hz LED right only 69.5 % of the time. At x3 the camera loses 30 % of events, so an LED fires far more events than in training. This suggests the network counts events instead of reading the blink rhythm. Your task is to give it flights with many noise levels and to test whether that fixes it.
+
+Show your supervisor each step before moving on.
+
+### 1. Make flights with mixed noise
+
+- In `make_dataset.py`, add a `camera_noise` column to `labels.csv`, so each example records its noise level. You need it for step 2.
+- Make flights at several camera noise levels, for example 0.5, 1, 2, 4, 8 and 12, about 40 flights each. Run one `make_dataset.py` per level, each with its own `--seed` and `--out`, then join them with `merge_datasets.py` into `dataset_v4`. Use the same paths, frequencies and settings as in "How to run it" above.
+- Make a separate test set the same way, `dataset_v4_test`, from `paths_test/` or new paths, with a few flights per noise level. The network must never see these flights.
+- Check a few examples with `view_led.py` before you hand them over.
+
+**Tell your supervisor when `dataset_v4` is ready.** Your supervisor trains the new network on it.
+
+### 2. Test the network
+
+Once the new network is trained, write a script that tests both networks, the old one in `runs/` and the new one, on `dataset_v4_test`:
+
+- The share of examples right at each noise level, for each network.
+- A confusion matrix at each noise level: which frequencies it mixes up.
+- The same scores for a simple method with no network: an FFT of the event counts in the crop, taking the peak as the frequency. Does the network beat it anywhere?
+
+Reuse `load_dataset()`, `dense_batch()`, `build_snn()` and `run()` from `train_freq_snn.py`.
+
+### 3. Make good figures
+
+Make figures for the project, saved as PDF and PNG in `figures/`. Ideas:
+
+- Accuracy against noise level: old network, new network and FFT on one plot.
+- The confusion matrices side by side.
+- One crop over time: events in a few bins, next to the output voltage of the 5 classes over the 200 bins, so you see the right class pull ahead.
+- Training curves: train and test accuracy for each epoch.
+- A still frame from each video.
+
+You may use an LLM (ChatGPT, Claude and so on) to help with the figure code only: layout, colours and labels. Write the dataset, test and FFT code yourself, and make sure you understand every number a figure shows.
+
+## Later stages
+
+1. Position: find the LEDs in the whole image, shrunk to a smaller size, so the crop no longer needs the true position.
+2. Harder flights: wider yaw, greater distance, and higher frequencies last.
+
+## Tips
+
+- A time bin must be shorter than half a blink period. 2500 Hz needs bins under 200 us; 100 kHz needs bins under 5 us, which makes the data much larger.
+- Before training on everything, check the network can learn a handful of examples by heart. If it cannot, there is a bug.
+- Keep whole flights apart when you split train and test data. Otherwise the test score will look better than it really is.
+- Compare the network with a simple method that uses no network, such as an FFT of the event counts around each LED. On clean data the simple method may well win; the network becomes interesting when it holds up under heavy noise.
+- The snntorch tutorials cover most of what you need: https://snntorch.readthedocs.io
 
 If you get stuck, ask. Don't spend days stuck on your own.
